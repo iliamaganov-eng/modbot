@@ -103,7 +103,7 @@ async def moderate(message: Message, bot: Bot):
     user = message.from_user
     key = f"{message.chat.id}:{user.id}"
     warns[key] = warns.get(key, 0) + 1
-    note = f"{user.full_name}, сообщение удалено: {reason}. Предупреждение {warns[key]}/{MAX_WARNS}."
+    note = f"{user.full_name}, ваше сообщение было удалено: {reason}. Предупреждение {warns[key]}/{MAX_WARNS}."
 
     if warns[key] >= MAX_WARNS:
         try:
@@ -111,7 +111,7 @@ async def moderate(message: Message, bot: Bot):
                 message.chat.id, user.id,
                 permissions=ChatPermissions(can_send_messages=False), until_date=MUTE_FOR,
             )
-            note = f"{user.full_name} не может писать 1 час: {MAX_WARNS} нарушения."
+            note = f"{user.full_name} был отстранен от общения с внешним миромна на 1 час: {MAX_WARNS} нарушения."
             warns[key] = 0
         except Exception:
             logging.exception("Не удалось выдать мут")
