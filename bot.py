@@ -2,12 +2,12 @@ import asyncio
 import json
 import logging
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import ChatMemberUpdated, ChatPermissions, Message
+from aiogram.types import ChatMemberUpdated, Message
 from dotenv import load_dotenv
 
 from filters import SPAM_RE, SpamTracker, has_ad_link, has_bad_word, load_words
@@ -25,6 +25,8 @@ exact, prefixes = load_words(BASE / "words.txt")
 tracker = SpamTracker()
 warns: dict[str, int] = json.loads(WARNS_FILE.read_text()) if WARNS_FILE.exists() else {}
 dp = Dispatcher()
+notes = {}  # сообщение бота -> кого оно касается
+saved = {}  # личные ограничения участника до мута
 
 
 def save_warns():
@@ -67,17 +69,88 @@ async def find_violation(message: Message, is_edit: bool) -> str | None:
     return None
 
 
-@dp.message(Command("unwarn"))
-async def unwarn(message: Message, bot: Bot):
-    """Админ отвечает /unwarn на сообщение участника: сброс предупреждений и мута."""
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("fix"), is_admin)
+async def fix(message: Message, bot: Bot):
+    """Админ отвечает /fix на сообщение участника или на сообщение бота о нём."""
     target = message.reply_to_message
-    if not await is_admin(message, bot) or not target or not target.from_user:
+    if not target or not target.from_user:
         return
-    warns.pop(f"{message.chat.id}:{target.from_user.id}", None)
+    user_id = notes.get((message.chat.id, target.message_id), target.from_user.id)
+    if user_id == bot.id:
+        return
+
+    key = f"{message.chat.id}:{user_id}"
+    warns.pop(key, None)
     save_warns()
+
     chat = await bot.get_chat(message.chat.id)
-    await bot.restrict_chat_member(message.chat.id, target.from_user.id, permissions=chat.permissions)
+    permissions, until = saved.pop(key, None) or (chat.permissions, None)
+    # until = 1970 год означает "навсегда"; истёкшее ограничение не возвращаем
+    if until and 0 < until.timestamp() < datetime.now(timezone.utc).timestamp() + 30:
+        permissions, until = chat.permissions, None
+    await bot.restrict_chat_member(
+        message.chat.id, user_id, permissions=permissions,
+        use_independent_chat_permissions=True, until_date=until,
+    )
     await message.answer("Предупреждения сняты.")
+
+
+async def mute(chat_id: int, user_id: int, bot: Bot):
+    """Запрещает только отправку, остальные права не меняет."""
+    key = f"{chat_id}:{user_id}"
+    base = (await bot.get_chat(chat_id)).permissions
+    member = await bot.get_chat_member(chat_id, user_id)
+
+    if member.status != "restricted":
+        saved.pop(key, None)
+    else:
+        own = {k: v for k, v in member.model_dump().items()
+               if k in base.model_dump() and v is not None}
+        base = base.model_copy(update=own)
+        if member.can_send_messages:
+            saved[key] = (base, member.until_date)
+
+    limited = base.model_copy(update={
+        "can_send_messages": False,
+        "can_send_photos": False,
+        "can_send_videos": False,
+        "can_send_audios": False,
+        "can_send_documents": False,
+        "can_send_voice_notes": False,
+        "can_send_video_notes": False,
+        "can_send_other_messages": False,  # гифки и стикеры
+        "can_send_polls": False,
+    })
+    await bot.restrict_chat_member(
+        chat_id, user_id, permissions=limited,
+        use_independent_chat_permissions=True, until_date=MUTE_FOR,
+    )
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("mute"), is_admin)
+async def mute_command(message: Message, bot: Bot):
+    """Админ отвечает /mute на сообщение участника."""
+    target = message.reply_to_message
+    if not target or not target.from_user:
+        await message.answer("Отправьте /mute ответом на сообщение участника.")
+        return
+    user_id = notes.get((message.chat.id, target.message_id))
+    if user_id is None:
+        if target.sender_chat:  # пишет от имени канала или анонимно
+            return
+        user_id = target.from_user.id
+
+    member = await bot.get_chat_member(message.chat.id, user_id)
+    if user_id == bot.id or member.status in ("administrator", "creator"):
+        await message.answer("Администраторов и самого бота замутить нельзя.")
+        return
+
+    await mute(message.chat.id, user_id, bot)
+    sent = await message.answer(
+        f"{member.user.full_name} не может писать 1 час: решение администратора.",
+        parse_mode=None,
+    )
+    notes[(message.chat.id, sent.message_id)] = user_id
 
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
@@ -103,24 +176,23 @@ async def moderate(message: Message, bot: Bot):
     user = message.from_user
     key = f"{message.chat.id}:{user.id}"
     warns[key] = warns.get(key, 0) + 1
-    note = f"{user.full_name}, ваше сообщение было удалено: {reason}. Предупреждение {warns[key]}/{MAX_WARNS}."
+    note = f"{user.full_name}, сообщение удалено: {reason}. Предупреждение {warns[key]}/{MAX_WARNS}."
 
     if warns[key] >= MAX_WARNS:
         try:
-            await bot.restrict_chat_member(
-                message.chat.id, user.id,
-                permissions=ChatPermissions(can_send_messages=False), until_date=MUTE_FOR,
-            )
-            note = f"{user.full_name} был отстранен от общения с внешним миромна на 1 час: {MAX_WARNS} нарушения."
+            await mute(message.chat.id, user.id, bot)
+            note = f"{user.full_name} не может писать 1 час: {MAX_WARNS} нарушения."
             warns[key] = 0
         except Exception:
             logging.exception("Не удалось выдать мут")
     save_warns()
-    await message.answer(note, parse_mode=None)
+    sent = await message.answer(note, parse_mode=None)
+    notes[(message.chat.id, sent.message_id)] = user.id
+
 
 @dp.chat_member()
 async def manual_unblock(event: ChatMemberUpdated, bot: Bot):
-    # Свои действия пропускаем: на /unwarn бот уже отвечает
+    # Свои действия пропускаем: на /fix бот уже отвечает
     if event.from_user.id == bot.id:
         return
 
@@ -135,10 +207,13 @@ async def manual_unblock(event: ChatMemberUpdated, bot: Bot):
         return
 
     user = new.user
-    warns.pop(f"{event.chat.id}:{user.id}", None)
+    key = f"{event.chat.id}:{user.id}"
+    warns.pop(key, None)
+    saved.pop(key, None)
     save_warns()
     action = "разблокирован" if unbanned else "снова может писать"
-    await bot.send_message(event.chat.id, f"✅ {user.full_name} {action}.")
+    await bot.send_message(event.chat.id, f"✅ {user.full_name} {action}.", parse_mode=None)
+
 
 async def main():
     logging.basicConfig(level=logging.INFO)
