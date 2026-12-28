@@ -7,7 +7,7 @@ from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import ChatPermissions, Message
+from aiogram.types import ChatMemberUpdated, ChatPermissions, Message
 from dotenv import load_dotenv
 
 from filters import SPAM_RE, SpamTracker, has_ad_link, has_bad_word, load_words
@@ -118,6 +118,27 @@ async def moderate(message: Message, bot: Bot):
     save_warns()
     await message.answer(note, parse_mode=None)
 
+@dp.chat_member()
+async def manual_unblock(event: ChatMemberUpdated, bot: Bot):
+    # Свои действия пропускаем: на /unwarn бот уже отвечает
+    if event.from_user.id == bot.id:
+        return
+
+    old, new = event.old_chat_member, event.new_chat_member
+    unmuted = (
+        old.status == "restricted" and not old.can_send_messages
+        and (new.status == "member"
+             or (new.status == "restricted" and new.can_send_messages))
+    )
+    unbanned = old.status == "kicked" and new.status != "kicked"
+    if not (unmuted or unbanned):
+        return
+
+    user = new.user
+    warns.pop(f"{event.chat.id}:{user.id}", None)
+    save_warns()
+    action = "разблокирован" if unbanned else "снова может писать"
+    await bot.send_message(event.chat.id, f"✅ {user.full_name} {action}.")
 
 async def main():
     logging.basicConfig(level=logging.INFO)
