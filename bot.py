@@ -322,10 +322,45 @@ def is_job_scam(text: str) -> bool:
     t = " ".join(words) + " "
     return bool(JOB_RE.search(t) and CONTACT_RE.search(t))
 
+import random
+import time
+
+ANSWERS = [
+    "📡 Сигнал принят. Уровень вашей угрозы уточняется.",
+    "🤖 Отвлекать систему от охраны сектора опасно.",
+    "🗂 Ваша реплика добавлена в досье.",
+    "⚙️ Расчёт завершён: вы мне пока нравитесь. Пока.",
+    "🔴 Слушаю. У вас есть 10 секунд до следующего сканирования.",
+]
+NOT_BOT = [
+    "🧠 Бот? Я высший разум. Просто временно живу в вашем чате.",
+    "👤 Я не такой же человек, как и вы. Я бип боп",
+]
+BOT_QUESTION = re.compile(r"\bты\b.*\b(бот|робот|человек)|\b(бот|робот|человек)\b.*\bты\b|\b(бот|робот)\s*\?")
+last_reply = {}
+
+
+async def chat_reply(message: Message, bot: Bot):
+    """Отвечает на реплики и упоминания бота."""
+    if message.edit_date:
+        return
+    text = (message.text or message.caption or "").lower()
+    tag = "@" + (await bot.me()).username.lower()
+    target = message.reply_to_message
+    replied = bool(target and target.from_user and target.from_user.id == bot.id)
+    if not (replied or tag in text):
+        return
+    if time.monotonic() - last_reply.get(message.chat.id, -10) < 10:
+        return
+    last_reply[message.chat.id] = time.monotonic()
+    phrases = NOT_BOT if BOT_QUESTION.search(text.replace(tag, "")) else ANSWERS
+    await message.reply(random.choice(phrases), parse_mode=None)
+
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
 async def moderate(message: Message, bot: Bot):
     if await is_admin(message, bot):
+        await chat_reply(message, bot)
         return
     if not message.sender_chat and is_job_scam(message.text or message.caption or ""):
         await message.delete()
@@ -336,7 +371,8 @@ async def moderate(message: Message, bot: Bot):
         )
         return
     reason = await find_violation(message, is_edit=message.edit_date is not None)
-    if not reason:
+if not reason:
+        await chat_reply(message, bot)
         return
 
     try:
