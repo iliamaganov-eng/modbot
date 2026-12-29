@@ -196,7 +196,7 @@ async def ban_command(message: Message, bot: Bot):
     warns.pop(key, None)
     saved.pop(key, None)
     save_warns()
-    await message.answer("ЧЕМОДАН, ВОКЗАЛ, НАХУЙ!")
+    await message.answer("☠️ УГРОЗА ЛИКВИДИРОВАНА. Объект стёрт из сектора")
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
