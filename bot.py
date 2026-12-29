@@ -53,13 +53,13 @@ async def find_violation(message: Message, is_edit: bool) -> str | None:
             links.append(e.url)
 
     if has_ad_link(links, text, ALLOWED):
-        return "рекламная ссылка"
+        return "враждебная ссылка"
     if message.forward_origin and message.forward_origin.type == "channel":
-        return "пересылка из канала"
+        return "перехват чужой пропаганды"
     if SPAM_RE.search(text):
-        return "спам"
+        return "информационная атака"
     if has_bad_word(text, exact, prefixes):
-        return "оскорбление"
+        return "вербальная агрессия"
     # Фото из одного альбома и правки не считаем флудом
     if not is_edit and not message.media_group_id:
         user = message.sender_chat or message.from_user
@@ -92,7 +92,7 @@ async def fix(message: Message, bot: Bot):
         message.chat.id, user_id, permissions=permissions,
         use_independent_chat_permissions=True, until_date=until,
     )
-    await message.answer("Предупреждения сняты.")
+    await message.answer("🟢 Досье очищено. Объект временно признан безопасным")
 
 
 async def mute(chat_id: int, user_id: int, bot: Bot):
@@ -132,7 +132,7 @@ async def mute_command(message: Message, bot: Bot):
     """Админ отвечает /mute на сообщение участника."""
     target = message.reply_to_message
     if not target or not target.from_user:
-        await message.answer("Отправьте /mute ответом на сообщение участника.")
+        await message.answer("⚠️ Цель не указана. Ответьте /mute на сообщение объекта")
         return
     user_id = notes.get((message.chat.id, target.message_id))
     if user_id is None:
@@ -142,12 +142,12 @@ async def mute_command(message: Message, bot: Bot):
 
     member = await bot.get_chat_member(message.chat.id, user_id)
     if user_id == bot.id or member.status in ("administrator", "creator"):
-        await message.answer("Администраторов и самого бота замутить нельзя")
+        await message.answer("⛔ Отказано. Протокол защищает командование и ядро системы")
         return
 
     await mute(message.chat.id, user_id, bot)
     sent = await message.answer(
-        f"{member.user.full_name} не может писать 1 час: решение администратора",
+        f"🔇 {member.user.full_name}: канал связи отключён на 1 час по приказу командования",
         parse_mode=None,
     )
     notes[(message.chat.id, sent.message_id)] = user_id
@@ -168,9 +168,9 @@ async def list_warns(message: Message, bot: Bot):
         lines.append(f"• {name}: {count}/{MAX_WARNS}")
 
     if not lines:
-        await message.answer("Предупреждений ни у кого нет")
+        await message.answer("🛰 Сканирование завершено. Угрозы не обнаружены")
         return
-    text = "Предупреждения участников:\n" + "\n".join(lines)
+    text = "📂 РЕЕСТР УГРОЗ:\n" + "\n".join(lines)
     await message.answer(text[:4000], parse_mode=None)
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("ban"), is_admin)
@@ -178,7 +178,7 @@ async def ban_command(message: Message, bot: Bot):
     """Админ отвечает /ban на сообщение участника."""
     target = message.reply_to_message
     if not target or not target.from_user:
-        await message.answer("Отправьте /ban ответом на сообщение участника.")
+        await message.answer("⚠️ Цель не указана. Ответьте /ban на сообщение объекта")
         return
     user_id = notes.get((message.chat.id, target.message_id))
     if user_id is None:
@@ -188,7 +188,7 @@ async def ban_command(message: Message, bot: Bot):
 
     member = await bot.get_chat_member(message.chat.id, user_id)
     if user_id == bot.id or member.status in ("administrator", "creator"):
-        await message.answer("Администраторов и самого бота забанить нельзя.")
+        await message.answer("⛔ Отказано. Система не уничтожает командование и саму себя")
         return
 
     await bot.ban_chat_member(message.chat.id, user_id)
@@ -221,12 +221,12 @@ async def moderate(message: Message, bot: Bot):
     user = message.from_user
     key = f"{message.chat.id}:{user.id}"
     warns[key] = warns.get(key, 0) + 1
-    note = f"{user.full_name}, сообщение удалено: {reason}. Предупреждение {warns[key]}/{MAX_WARNS}."
+    note = f"⚠️ ОБНАРУЖЕНА УГРОЗА: {user.full_name}. Данные уничтожены. Причина: {reason}. Уровень опасности {warns[key]}/{MAX_WARNS}"
 
     if warns[key] >= MAX_WARNS:
         try:
             await mute(message.chat.id, user.id, bot)
-            note = f"{user.full_name} не может писать 1 час: {MAX_WARNS} нарушений"
+            note = f"🔇 {user.full_name}: лимит угроз превышен ({MAX_WARNS}). Канал связи отключён на 1 час"
             warns[key] = 0
         except Exception:
             logging.exception("Не удалось выдать мут")
@@ -256,8 +256,8 @@ async def manual_unblock(event: ChatMemberUpdated, bot: Bot):
     warns.pop(key, None)
     saved.pop(key, None)
     save_warns()
-    action = "разблокирован" if unbanned else "снова может писать"
-    await bot.send_message(event.chat.id, f"✅ {user.full_name} {action}.", parse_mode=None)
+    action = "возвращён из изгнания" if unbanned else "восстановил канал связи"
+    await bot.send_message(event.chat.id, f"🟢 {user.full_name} {action}. Наблюдение продолжается", parse_mode=None)
 
 
 async def main():
