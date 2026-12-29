@@ -152,6 +152,26 @@ async def mute_command(message: Message, bot: Bot):
     )
     notes[(message.chat.id, sent.message_id)] = user_id
 
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("list"), is_admin)
+async def list_warns(message: Message, bot: Bot):
+    """Показывает всех участников этого чата с предупреждениями."""
+    lines = []
+    for key, count in warns.items():
+        chat_id, user_id = map(int, key.split(":"))
+        if chat_id != message.chat.id or count < 1:
+            continue
+        try:
+            member = await bot.get_chat_member(chat_id, user_id)
+            name = member.user.full_name
+        except Exception:
+            name = f"ID {user_id}"
+        lines.append(f"• {name}: {count}/{MAX_WARNS}")
+
+    if not lines:
+        await message.answer("Предупреждений ни у кого нет.")
+        return
+    text = "Предупреждения участников:\n" + "\n".join(lines)
+    await message.answer(text[:4000], parse_mode=None)
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
