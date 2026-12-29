@@ -322,7 +322,7 @@ def is_job_scam(text: str) -> bool:
 async def moderate(message: Message, bot: Bot):
     if await is_admin(message, bot):
         return
-            if not message.sender_chat and is_job_scam(message.text or message.caption or ""):
+    if not message.sender_chat and is_job_scam(message.text or message.caption or ""):
         await message.delete()
         await bot.ban_chat_member(message.chat.id, message.from_user.id, revoke_messages=True)
         await message.answer(
