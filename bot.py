@@ -142,19 +142,19 @@ async def mute_command(message: Message, bot: Bot):
 
     member = await bot.get_chat_member(message.chat.id, user_id)
     if user_id == bot.id or member.status in ("administrator", "creator"):
-        await message.answer("Администраторов и самого бота замутить нельзя.")
+        await message.answer("Администраторов и самого бота замутить нельзя")
         return
 
     await mute(message.chat.id, user_id, bot)
     sent = await message.answer(
-        f"{member.user.full_name} не может писать 1 час: решение администратора.",
+        f"{member.user.full_name} не может писать 1 час: решение администратора",
         parse_mode=None,
     )
     notes[(message.chat.id, sent.message_id)] = user_id
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("list"), is_admin)
 async def list_warns(message: Message, bot: Bot):
-    """Показывает всех участников этого чата с предупреждениями."""
+    """Показывает всех участников этого чата с предупреждениями"""
     lines = []
     for key, count in warns.items():
         chat_id, user_id = map(int, key.split(":"))
@@ -168,7 +168,7 @@ async def list_warns(message: Message, bot: Bot):
         lines.append(f"• {name}: {count}/{MAX_WARNS}")
 
     if not lines:
-        await message.answer("Предупреждений ни у кого нет.")
+        await message.answer("Предупреждений ни у кого нет")
         return
     text = "Предупреждения участников:\n" + "\n".join(lines)
     await message.answer(text[:4000], parse_mode=None)
@@ -201,7 +201,7 @@ async def moderate(message: Message, bot: Bot):
     if warns[key] >= MAX_WARNS:
         try:
             await mute(message.chat.id, user.id, bot)
-            note = f"{user.full_name} не может писать 1 час: {MAX_WARNS} нарушения."
+            note = f"{user.full_name} не может писать 1 час: {MAX_WARNS} нарушений"
             warns[key] = 0
         except Exception:
             logging.exception("Не удалось выдать мут")
