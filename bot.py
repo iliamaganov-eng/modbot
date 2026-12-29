@@ -374,7 +374,6 @@ async def moderate(message: Message, bot: Bot):
 if not reason:
         await chat_reply(message, bot)
         return
-
     try:
         await message.delete()
     except Exception:
