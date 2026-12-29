@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.types import ChatMemberUpdated, Message
 from dotenv import load_dotenv
 
@@ -97,7 +97,7 @@ async def fix(message: Message, bot: Bot):
     await message.answer("🟢 Досье очищено. Объект временно признан безопасным")
 
 
-async def mute(chat_id: int, user_id: int, bot: Bot):
+async def mute(chat_id: int, user_id: int, bot: Bot, duration: timedelta = MUTE_FOR):
     """Запрещает только отправку, остальные права не меняет."""
     key = f"{chat_id}:{user_id}"
     base = (await bot.get_chat(chat_id)).permissions
@@ -125,17 +125,27 @@ async def mute(chat_id: int, user_id: int, bot: Bot):
     })
     await bot.restrict_chat_member(
         chat_id, user_id, permissions=limited,
-        use_independent_chat_permissions=True, until_date=MUTE_FOR,
+        use_independent_chat_permissions=True, until_date=duration,
     )
 
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("mute"), is_admin)
-async def mute_command(message: Message, bot: Bot):
-    """Админ отвечает /mute на сообщение участника."""
+async def mute_command(message: Message, command: CommandObject, bot: Bot):
+    """Админ отвечает /mute или /mute СЕКУНДЫ на сообщение участника."""
     target = message.reply_to_message
     if not target or not target.from_user:
-        await message.answer("⚠️ Цель не указана. Ответьте /mute на сообщение объекта")
+        await message.answer("⚠️ Цель не указана. Ответьте /mute на сообщение объекта.")
         return
+
+    arg = (command.args or "").strip()
+    if not arg:
+        seconds = int(MUTE_FOR.total_seconds())
+    elif arg.isdecimal() and 60 <= int(arg) <= 31_000_000:
+        seconds = int(arg)
+    else:
+        await message.answer("⚠️ Укажите срок в секундах, не меньше 60. Пример: /mute 300")
+        return
+
     user_id = notes.get((message.chat.id, target.message_id))
     if user_id is None:
         if target.sender_chat:  # пишет от имени канала или анонимно
@@ -147,9 +157,9 @@ async def mute_command(message: Message, bot: Bot):
         await message.answer("⛔ Отказано. Протокол защищает командование и ядро системы")
         return
 
-    await mute(message.chat.id, user_id, bot)
+    await mute(message.chat.id, user_id, bot, timedelta(seconds=seconds))
     sent = await message.answer(
-        f"🔇 {member.user.full_name}: канал связи отключён на 1 час по приказу командования",
+        f"🔇 {member.user.full_name}: канал связи отключён на {seconds} сек. по приказу командования",
         parse_mode=None,
     )
     notes[(message.chat.id, sent.message_id)] = user_id
