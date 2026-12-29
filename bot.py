@@ -1,3 +1,5 @@
+import html
+import time
 import asyncio
 import json
 import logging
@@ -197,6 +199,45 @@ async def ban_command(message: Message, bot: Bot):
     saved.pop(key, None)
     save_warns()
     await message.answer("☠️ АГРЕССИВНАЯ ОСОБЬ ЛИКВИДИРОВАНА. Объект стёрт из сектора")
+
+last_alarm = {}  # кто и когда вызывал модераторов
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("alarms", magic=~F.args))
+async def alarms(message: Message, bot: Bot):
+    """Любой участник отвечает /alarms на подозрительное сообщение."""
+    target = message.reply_to_message
+    if not target:
+        await message.answer("⚠️ Цель не указана. Ответьте /alarms на подозрительное сообщение.")
+        return
+
+    who = message.sender_chat or message.from_user
+    key = (message.chat.id, who.id)
+    if time.monotonic() - last_alarm.get(key, -60) < 60:
+        await message.delete()  # защита от спама вызовами
+        return
+    last_alarm[key] = time.monotonic()
+
+    admins = [
+        a.user for a in await bot.get_chat_administrators(message.chat.id)
+        if not a.user.is_bot and not a.is_anonymous
+    ]
+    tags = ", ".join(
+        f'<a href="tg://user?id={u.id}">{html.escape(u.full_name)}</a>' for u in admins
+    )
+    await target.reply(
+        f"🚨 СИГНАЛ ТРЕВОГИ. Объект помечен для проверки.\nКомандование: {tags}",
+        parse_mode="HTML",
+    )
+
+    link = target.get_url() or "ссылка недоступна"
+    for admin in admins:
+        try:
+            await bot.send_message(
+                admin.id, f"🚨 Тревога в секторе «{message.chat.title}»: {link}", parse_mode=None
+            )
+        except Exception:
+            pass  # админ ещё не нажал Start у бота
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
