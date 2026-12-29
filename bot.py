@@ -300,10 +300,35 @@ async def rules(message: Message):
     last_rules[message.chat.id] = time.monotonic()
     await message.answer(RULES, parse_mode=None)
 
+import re
+from filters import LOOKALIKES
+
+JOB_RE = re.compile(r"шабашк|подработ|халтур|заработ(ок|к|ать|ай)|доход|ваканси|удаленк|удаленная работа|требуются|нужны люди|на руки|в (день|сутки|смену) ")
+MONEY_RE = re.compile(r"\d[\d .]{2,}|\d+ ?(к\b|тыс|руб|р\b|₽|\$|€)|[₽$€]")
+CONTACT_RE = re.compile(r"@\w{4,}|t\.me/|\bв (лс|личк)|подробност|пиши(те)? (\+|мне)|ставь(те)? \+")
+
+
+def is_job_scam(text: str) -> bool:
+    words = []
+    for w in text.lower().replace("ё", "е").split():
+        if re.search("[а-я]", w) and "@" not in w and not re.search(r"\d\d", w):
+            w = w.translate(LOOKALIKES)  # латинские буквы вместо русских
+        words.append(w)
+    t = " ".join(words) + " "
+    return bool(JOB_RE.search(t) and MONEY_RE.search(t) and CONTACT_RE.search(t))
+
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
 async def moderate(message: Message, bot: Bot):
     if await is_admin(message, bot):
+        return
+            if not message.sender_chat and is_job_scam(message.text or message.caption or ""):
+        await message.delete()
+        await bot.ban_chat_member(message.chat.id, message.from_user.id, revoke_messages=True)
+        await message.answer(
+            f"☠️ РЕКЛАМНЫЙ АГЕНТ УНИЧТОЖЕН: {message.from_user.full_name}. Вербовка в секторе запрещена",
+            parse_mode=None,
+        )
         return
     reason = await find_violation(message, is_edit=message.edit_date is not None)
     if not reason:
