@@ -173,6 +173,31 @@ async def list_warns(message: Message, bot: Bot):
     text = "Предупреждения участников:\n" + "\n".join(lines)
     await message.answer(text[:4000], parse_mode=None)
 
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("ban"), is_admin)
+async def ban_command(message: Message, bot: Bot):
+    """Админ отвечает /ban на сообщение участника."""
+    target = message.reply_to_message
+    if not target or not target.from_user:
+        await message.answer("Отправьте /ban ответом на сообщение участника.")
+        return
+    user_id = notes.get((message.chat.id, target.message_id))
+    if user_id is None:
+        if target.sender_chat:  # пишет от имени канала или анонимно
+            return
+        user_id = target.from_user.id
+
+    member = await bot.get_chat_member(message.chat.id, user_id)
+    if user_id == bot.id or member.status in ("administrator", "creator"):
+        await message.answer("Администраторов и самого бота забанить нельзя.")
+        return
+
+    await bot.ban_chat_member(message.chat.id, user_id)
+    key = f"{message.chat.id}:{user_id}"
+    warns.pop(key, None)
+    saved.pop(key, None)
+    save_warns()
+    await message.answer("ЧЕМОДАН, ВОКЗАЛ, НАХУЙ!")
+
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
 async def moderate(message: Message, bot: Bot):
