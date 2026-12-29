@@ -371,7 +371,7 @@ async def moderate(message: Message, bot: Bot):
         )
         return
     reason = await find_violation(message, is_edit=message.edit_date is not None)
-if not reason:
+    if not reason:
         await chat_reply(message, bot)
         return
     try:
