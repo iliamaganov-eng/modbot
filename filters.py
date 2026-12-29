@@ -84,9 +84,9 @@ class SpamTracker:
         history = self.history[(chat_id, user_id)]
         history.append((now, text.strip().lower()))
         if sum(now - t <= self.flood_seconds for t, _ in history) > self.flood_limit:
-            return "флуд"
+            return "перегрузка канала"
         current = history[-1][1]
         if current and sum(now - t <= self.repeat_seconds and x == current
                            for t, x in history) >= self.repeat_limit:
-            return "повтор сообщений"
+            return "зацикленный сигнал"
         return None
