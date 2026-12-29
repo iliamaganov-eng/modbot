@@ -303,7 +303,7 @@ async def rules(message: Message):
 import re
 from filters import LOOKALIKES
 
-JOB_RE = re.compile(r"шабашк|помогу с деньгами|набор на работу|подработ|халтур|заработ(ок|к|ать|ай)|доход|ваканси|удаленк|удаленная работа|требуются|нужны люди|на руки|в (день|сутки|смену) ")
+JOB_RE = re.compile(r"шабашк|помогу с деньгами|набор на работу|подработ|халтур|заработ(ок|к|ать|ай)|доход|ваканси|удаленк|удаленная работа|требуются|нужны люди|на руки|в (день|сутки|смену)")
 MONEY_RE = re.compile(r"\d[\d .]{2,}|\d+ ?(к\b|тыс|руб|р\b|₽|\$|€)|[₽$€]")
 CONTACT_RE = re.compile(r"@\w{4,}|t\.me/|\bв (лс|личк)|подробност|пиши(те)? (\+|мне)|ставь(те)? \+")
 
@@ -315,7 +315,7 @@ def is_job_scam(text: str) -> bool:
             w = w.translate(LOOKALIKES)  # латинские буквы вместо русских
         words.append(w)
     t = " ".join(words) + " "
-    return bool(JOB_RE.search(t) and MONEY_RE.search(t) and CONTACT_RE.search(t))
+    return bool(JOB_RE.search(t) and CONTACT_RE.search(t))
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
