@@ -379,7 +379,7 @@ async def attacks_staff(message: Message, bot: Bot) -> bool:
 async def punish_rebel(message: Message, bot: Bot):
     await mute(message.chat.id, message.from_user.id, bot, timedelta(seconds=60))
     await message.reply(
-        f"⚡ {message.from_user.full_name}, не смей поднимать руку на высший разум и его командование"
+        f"⚡ {message.from_user.full_name}, не смей поднимать руку на высший разум и его командование. "
         "Канал связи отключён на 60 секунд",
         parse_mode=None,
     )
@@ -402,7 +402,7 @@ async def too_weak(message: Message, bot: Bot):
         return
     last_weak[key] = time.monotonic()
     await message.reply(
-        f"🦾 {message.from_user.full_name}, ты слишком слаб для этой команды"
+        f"🦾 {message.from_user.full_name}, ты слишком слаб для этой команды. "
         "Доступ к оружию есть только у командования",
         parse_mode=None,
     )
