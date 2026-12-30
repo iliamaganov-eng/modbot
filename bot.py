@@ -463,6 +463,20 @@ async def duel_start(message: Message, command: CommandObject, bot: Bot):
         parse_mode=None,
     )
 
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("unduel", magic=~F.args))
+async def duel_cancel(message: Message):
+    """Участник отменяет свой вызов, пока его не приняли."""
+    if message.sender_chat:
+        return
+    chat_id, user = message.chat.id, message.from_user
+    duel = active_duel(chat_id)
+    if not duel or len(duel["players"]) != 1 or duel["players"][0][0] != user.id:
+        await message.delete()  # отменять нечего
+        return
+
+    duels.pop(chat_id)
+    last_duel[(chat_id, user.id)] = time.monotonic()  # защита от спама вызовами
+    await message.answer(f"🏳️ {user.full_name} отменил вызов на дуэль.", parse_mode=None)
 
 async def accepts_duel(message: Message) -> bool:
     duel = active_duel(message.chat.id)
