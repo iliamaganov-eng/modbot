@@ -407,6 +407,30 @@ async def too_weak(message: Message, bot: Bot):
         parse_mode=None,
     )
 
+last_shot = {}  # кто и когда крутил барабан
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("roulette", magic=~F.args))
+async def roulette(message: Message, bot: Bot):
+    """Русская рулетка: 1 шанс из 6 получить мут на 60 секунд."""
+    if message.sender_chat:  # пишет от имени канала или анонимно
+        return
+    user = message.from_user
+    key = (message.chat.id, user.id)
+    if time.monotonic() - last_shot.get(key, -60) < 60:
+        await message.delete()  # чтобы не спамили
+        return
+    last_shot[key] = time.monotonic()
+
+    if random.randint(1, 6) != 1:
+        await message.reply(f"🔫 Щёлк... Пусто. {user.full_name}, сегодня система вас пощадила.", parse_mode=None)
+        return
+    if await is_admin(message, bot):
+        await message.reply("💥 БАХ! Но броню командования пуля не берёт.", parse_mode=None)
+        return
+    await mute(message.chat.id, user.id, bot, timedelta(seconds=60))
+    await message.reply(f"💥 БАХ! {user.full_name} выбывает. Канал связи отключён на 60 секунд.", parse_mode=None)
+
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
 async def moderate(message: Message, bot: Bot):
