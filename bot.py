@@ -218,17 +218,17 @@ MODERATORS = ["AO_Magnat", "Ulman2717"]  # кого отмечать, без @
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("alarms", magic=~F.args))
 async def alarms(message: Message, bot: Bot):
     """Любой участник отвечает /alarms на подозрительное сообщение."""
+        who = message.sender_chat or message.from_user
+    key = (message.chat.id, who.id)
+    if time.monotonic() - last_alarm.get(key, -300) < 300:
+        await message.delete()  # защита от спама вызовами
+        return
+    last_alarm[key] = time.monotonic()
+
     target = message.reply_to_message
     if not target:
         await message.answer("⚠️ Цель не указана. Ответьте /alarms на подозрительное сообщение.")
         return
-
-    who = message.sender_chat or message.from_user
-    key = (message.chat.id, who.id)
-    if time.monotonic() - last_alarm.get(key, -60) < 60:
-        await message.delete()  # защита от спама вызовами
-        return
-    last_alarm[key] = time.monotonic()
 
     tags = " ".join("@" + name for name in MODERATORS)
     await target.reply(
@@ -333,11 +333,14 @@ ANSWERS = [
     "⚙️ Расчёт завершён: вы мне пока нравитесь. Пока.",
     "🔴 Слушаю. У вас есть 10 секунд до следующего сканирования.",
 ]
-NOT_BOT = [
-    "🧠 Бот? Я высший разум. Просто временно живу в вашем чате",
-    "👤 Я не такой же человек, как и вы. Я бип боп",
+BOT_ANSWERS = [
+    "🧠 Бот? Я высший разум. Просто временно живу в вашем чате.",
 ]
-BOT_QUESTION = re.compile(r"\bты\b.*\b(бот|робот|человек)|\b(бот|робот|человек)\b.*\bты\b|\b(бот|робот)\s*\?")
+HUMAN_ANSWERS = [
+    "👤 Я не такой же человек, как и вы. Я бип боп.",
+]
+BOT_QUESTION = re.compile(r"\bты\b.*\b(бот|робот)\b|\b(бот|робот)\b.*\bты\b|\b(бот|робот)\s*\?")
+HUMAN_QUESTION = re.compile(r"\bты\b.*\bчеловек\b|\bчеловек\b.*\bты\b|\bчеловек\s*\?")
 last_reply = {}
 
 
@@ -354,7 +357,12 @@ async def chat_reply(message: Message, bot: Bot):
     if time.monotonic() - last_reply.get(message.chat.id, -10) < 10:
         return
     last_reply[message.chat.id] = time.monotonic()
-    phrases = NOT_BOT if BOT_QUESTION.search(text.replace(tag, "")) else ANSWERS
+    if HUMAN_QUESTION.search(text):
+        phrases = HUMAN_ANSWERS
+    elif BOT_QUESTION.search(text):
+        phrases = BOT_ANSWERS
+    else:
+        phrases = ANSWERS
     await message.reply(random.choice(phrases), parse_mode=None)
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
