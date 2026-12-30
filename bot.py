@@ -365,6 +365,48 @@ async def chat_reply(message: Message, bot: Bot):
         phrases = ANSWERS
     await message.reply(random.choice(phrases), parse_mode=None)
 
+async def attacks_staff(message: Message, bot: Bot) -> bool:
+    """Обычный участник пытается замутить админа или бота."""
+    target = message.reply_to_message
+    if not target or not target.from_user or message.sender_chat:
+        return False
+    if await is_admin(message, bot):
+        return False
+    return target.from_user.id == bot.id or await is_admin(target, bot)
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("mute"), attacks_staff)
+async def punish_rebel(message: Message, bot: Bot):
+    await mute(message.chat.id, message.from_user.id, bot, timedelta(seconds=60))
+    await message.reply(
+        f"⚡ {message.from_user.full_name}, не смей поднимать руку на высший разум и его командование"
+        "Канал связи отключён на 60 секунд",
+        parse_mode=None,
+    )
+
+
+last_weak = {}  # кто и когда пытался командовать
+
+
+@dp.message(
+    F.chat.type.in_({"group", "supergroup"}),
+    F.reply_to_message,
+    Command("mute", magic=~F.args),
+)
+async def too_weak(message: Message, bot: Bot):
+    if await is_admin(message, bot):
+        return
+    key = (message.chat.id, message.from_user.id)
+    if time.monotonic() - last_weak.get(key, -60) < 60:
+        await message.delete()  # чтобы не спамили
+        return
+    last_weak[key] = time.monotonic()
+    await message.reply(
+        f"🦾 {message.from_user.full_name}, ты слишком слаб для этой команды"
+        "Доступ к оружию есть только у командования",
+        parse_mode=None,
+    )
+
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
 async def moderate(message: Message, bot: Bot):
