@@ -212,6 +212,8 @@ async def ban_command(message: Message, bot: Bot):
 
 last_alarm = {}  # кто и когда вызывал модераторов
 
+MODERATORS = ["AO_Magnat", "Ulman2717"]  # кого отмечать, без @
+
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("alarms", magic=~F.args))
 async def alarms(message: Message, bot: Bot):
@@ -228,26 +230,25 @@ async def alarms(message: Message, bot: Bot):
         return
     last_alarm[key] = time.monotonic()
 
-    admins = [
-        a.user for a in await bot.get_chat_administrators(message.chat.id)
-        if not a.user.is_bot and not a.is_anonymous
-    ]
-    tags = ", ".join(
-        f'<a href="tg://user?id={u.id}">{html.escape(u.full_name)}</a>' for u in admins
-    )
+    tags = " ".join("@" + name for name in MODERATORS)
     await target.reply(
         f"🚨 СИГНАЛ ТРЕВОГИ. Объект помечен для проверки.\nКомандование: {tags}",
-        parse_mode="HTML",
+        parse_mode=None,
     )
 
+    # В личку пишем только этим двум модераторам
+    wanted = {name.lower() for name in MODERATORS}
     link = target.get_url() or "ссылка недоступна"
-    for admin in admins:
+    for admin in await bot.get_chat_administrators(message.chat.id):
+        if (admin.user.username or "").lower() not in wanted:
+            continue
         try:
             await bot.send_message(
-                admin.id, f"🚨 Тревога в секторе «{message.chat.title}»: {link}", parse_mode=None
+                admin.user.id, f"🚨 Тревога в секторе «{message.chat.title}»: {link}", parse_mode=None
             )
         except Exception:
             pass  # админ ещё не нажал Start у бота
+
 
 RULES = """👀 ПРАВИЛА ЧАТА «В ГОСТЯХ У ДЕЛЬТЫ»
 
