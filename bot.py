@@ -218,7 +218,7 @@ MODERATORS = ["AO_Magnat", "Ulman2717"]  # кого отмечать, без @
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("alarms", magic=~F.args))
 async def alarms(message: Message, bot: Bot):
     """Любой участник отвечает /alarms на подозрительное сообщение."""
-        who = message.sender_chat or message.from_user
+    who = message.sender_chat or message.from_user
     key = (message.chat.id, who.id)
     if time.monotonic() - last_alarm.get(key, -300) < 300:
         await message.delete()  # защита от спама вызовами
