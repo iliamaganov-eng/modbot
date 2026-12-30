@@ -534,9 +534,10 @@ async def duel_shot(message: Message, bot: Bot):
         )
         return
     await mute(chat_id, victim[0], bot, timedelta(seconds=60))
-    await message.answer(
+    sent = await message.answer(
         f"💥 БАХ! {shooter[1]} победил. {victim[1]} отключён от связи на 60 секунд.", parse_mode=None
     )
+    notes[(chat_id, sent.message_id)] = victim[0]
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
