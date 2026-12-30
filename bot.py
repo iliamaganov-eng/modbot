@@ -291,7 +291,7 @@ RULES = """👀 ПРАВИЛА ЧАТА «В ГОСТЯХ У ДЕЛЬТЫ»
 👥 Команды для всех участников чата
 
 – /rules показать правила
-– /alarms вызвать модераторов ответом на сообщение (не чаще раза в минуту)
+– /alarms вызвать модераторов ответом на сообщение (не чаще раза в 5 минут)
 
 😴Контакты модераторов: @AO_Magnat @Ulman2717"""
 
@@ -300,7 +300,7 @@ last_rules = {}  # когда правила показывали в чате
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}), Command("rules", magic=~F.args))
 async def rules(message: Message):
-    if time.monotonic() - last_rules.get(message.chat.id, -60) < 60:
+    if time.monotonic() - last_rules.get(message.chat.id, -300) < 300:
         await message.delete()  # не даём заспамить чат правилами
         return
     last_rules[message.chat.id] = time.monotonic()
