@@ -407,29 +407,122 @@ async def too_weak(message: Message, bot: Bot):
         parse_mode=None,
     )
 
-last_shot = {}  # кто и когда крутил барабан
+duels = {}       # чат -> текущая дуэль
+last_duel = {}   # (чат, участник) -> когда закончилась его дуэль
 
 
-@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("roulette", magic=~F.args))
-async def roulette(message: Message, bot: Bot):
-    """Русская рулетка: 1 шанс из 6 получить мут на 60 секунд."""
-    if message.sender_chat:  # пишет от имени канала или анонимно
+def on_cooldown(chat_id: int, user_id: int) -> bool:
+    return time.monotonic() - last_duel.get((chat_id, user_id), -60) < 60
+
+
+def active_duel(chat_id: int):
+    """Дуэль без действий дольше 2 минут отменяется."""
+    duel = duels.get(chat_id)
+    if duel and time.monotonic() - duel["time"] > 120:
+        duel = duels.pop(chat_id) and None
+    return duel
+
+
+def said(message: Message, word: str) -> bool:
+    return (message.text or "").strip().lower().rstrip("!.") == word
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), Command("duel"))
+async def duel_start(message: Message, command: CommandObject, bot: Bot):
+    """/duel @ник или /duel ответом на сообщение противника."""
+    if message.sender_chat:
         return
+    chat_id, user = message.chat.id, message.from_user
+    if on_cooldown(chat_id, user.id):
+        await message.delete()
+        return
+    if active_duel(chat_id):
+        await message.reply("⏳ Арена занята. Дождитесь конца дуэли.", parse_mode=None)
+        return
+
+    target = message.reply_to_message
+    name = (command.args or "").strip()
+    if name.startswith("@") and len(name.split()) == 1:
+        rival_id, rival_name, label = None, name[1:].lower(), name
+    elif target and target.from_user and not target.from_user.is_bot and not target.sender_chat:
+        rival_id, rival_name, label = target.from_user.id, None, target.from_user.full_name
+    else:
+        await message.reply("⚠️ Укажите противника: /duel @ник", parse_mode=None)
+        return
+    if rival_id == user.id or (rival_name and rival_name == (user.username or "").lower()):
+        await message.reply("⚠️ Стреляться с самим собой запрещено.", parse_mode=None)
+        return
+    if rival_name and rival_name.endswith("bot"):
+        await message.reply("🤖 Машины в дуэлях не участвуют.", parse_mode=None)
+        return
+
+    duels[chat_id] = {"players": [(user.id, user.full_name)], "rival_id": rival_id,
+                      "rival_name": rival_name, "time": time.monotonic()}
+    await message.answer(
+        f"⚔️ {user.full_name} вызывает на дуэль {label}!\nЧтобы принять, напишите: принимаю",
+        parse_mode=None,
+    )
+
+
+async def accepts_duel(message: Message) -> bool:
+    duel = active_duel(message.chat.id)
+    if not duel or len(duel["players"]) != 1 or message.sender_chat or not said(message, "принимаю"):
+        return False
     user = message.from_user
-    key = (message.chat.id, user.id)
-    if time.monotonic() - last_shot.get(key, -60) < 60:
-        await message.delete()  # чтобы не спамили
-        return
-    last_shot[key] = time.monotonic()
+    return user.id == duel["rival_id"] or bool(user.username and user.username.lower() == duel["rival_name"])
 
-    if random.randint(1, 6) != 1:
-        await message.reply(f"🔫 Щёлк... Пусто. {user.full_name}, сегодня система вас пощадила.", parse_mode=None)
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), accepts_duel)
+async def duel_accept(message: Message):
+    chat_id, user = message.chat.id, message.from_user
+    if on_cooldown(chat_id, user.id):
+        await message.reply("⏳ Ваше оружие ещё перезаряжается. Подождите минуту.", parse_mode=None)
         return
-    if await is_admin(message, bot):
-        await message.reply("💥 БАХ! Но броню командования пуля не берёт.", parse_mode=None)
+    duel = duels[chat_id]
+    duel["players"].append((user.id, user.full_name))
+    random.shuffle(duel["players"])
+    duel.update(turn=0, shot=0, bullet=random.randint(1, 6), time=time.monotonic())
+    await message.answer(
+        f"🎲 Первым стреляет {duel['players'][0][1]}. Напишите: выстрел", parse_mode=None
+    )
+
+
+async def my_turn(message: Message) -> bool:
+    duel = active_duel(message.chat.id)
+    if not duel or len(duel["players"]) != 2 or message.sender_chat or not said(message, "выстрел"):
+        return False
+    return message.from_user.id == duel["players"][duel["turn"]][0]
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}), my_turn)
+async def duel_shot(message: Message, bot: Bot):
+    chat_id = message.chat.id
+    duel = duels[chat_id]
+    shooter = duel["players"][duel["turn"]]
+    victim = duel["players"][1 - duel["turn"]]
+    duel["shot"] += 1
+    duel["time"] = time.monotonic()
+
+    if duel["shot"] != duel["bullet"]:
+        duel["turn"] = 1 - duel["turn"]
+        await message.answer(
+            f"🔫 Щёлк... Пусто ({duel['shot']}/6). Ход: {victim[1]}", parse_mode=None
+        )
         return
-    await mute(message.chat.id, user.id, bot, timedelta(seconds=60))
-    await message.reply(f"💥 БАХ! {user.full_name} выбывает. Канал связи отключён на 60 секунд.", parse_mode=None)
+
+    duels.pop(chat_id)
+    for user_id, _ in duel["players"]:
+        last_duel[(chat_id, user_id)] = time.monotonic()
+    member = await bot.get_chat_member(chat_id, victim[0])
+    if member.status in ("administrator", "creator"):
+        await message.answer(
+            f"💥 БАХ! {shooter[1]} победил, но броню командования пуля не берёт.", parse_mode=None
+        )
+        return
+    await mute(chat_id, victim[0], bot, timedelta(seconds=60))
+    await message.answer(
+        f"💥 БАХ! {shooter[1]} победил. {victim[1]} отключён от связи на 60 секунд.", parse_mode=None
+    )
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 @dp.edited_message(F.chat.type.in_({"group", "supergroup"}))
